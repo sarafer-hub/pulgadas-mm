@@ -46,8 +46,9 @@
     align-items: center;
     gap: 12px;
   }
+  header.ops { justify-content: flex-start; }
   header h1 { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: .02em; }
-  #swap {
+  #swap, .hsel {
     font: inherit;
     font-size: .9rem;
     background: var(--tape);
@@ -59,6 +60,7 @@
     font-weight: 600;
   }
   #swap:hover { filter: brightness(1.05); }
+  .hsel { font-size: 1rem; padding: 8px 6px; }
 
   .tabs { display: flex; background: var(--paper); border-bottom: 2px solid var(--ink); }
   .tab {
@@ -96,6 +98,8 @@
   .unit { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 1.1rem; color: var(--steel); pointer-events: none; }
   .hint { font-size: .85rem; color: var(--steel); margin: 8px 0 0; min-height: 1.2em; }
   .hint.bad { color: var(--err); }
+  #hint2 { line-height: 1.3; min-height: 2.6em; }
+  .result.err .result-value { color: #8E1A12; }
 
   .result { margin-top: 18px; background: var(--tape); }
   .ruler {
@@ -134,27 +138,31 @@
   select { font: inherit; font-size: .9rem; padding: 6px; border: 1px solid var(--steel); border-radius: 4px; background: var(--white); color: var(--ink); }
   button:focus-visible, select:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
-  /* Pestaña Operaciones */
-  .rows { display: grid; gap: 8px; }
-  .row { display: grid; grid-template-columns: 64px 1fr 40px; gap: 8px; align-items: center; }
-  .row .inicio { font-size: .9rem; color: var(--steel); text-align: center; }
-  .row select { font-size: 1.4rem; font-weight: 600; height: 52px; padding: 0 6px; text-align: center; border: 2px solid var(--paper); background: var(--paper); border-radius: 4px; width: 100%; }
-  .row input[type="text"] { font-size: 1.4rem; padding: 10px 12px; }
-  .row .del { font: inherit; height: 40px; width: 40px; border: 0; background: transparent; color: var(--steel); font-size: 1.2rem; cursor: pointer; border-radius: 4px; }
-  .row .del:hover { background: var(--paper); color: var(--err); }
-  .row-actions { display: flex; gap: 10px; margin-top: 12px; }
+  /* Selectores de unidad (Convertir) */
+  .unitbar { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+  .unitbar label { margin-bottom: 4px; font-size: .85rem; }
+  .unitbar select { width: 100%; font-size: 1rem; font-weight: 600; height: 44px; padding: 0 8px; background: var(--paper); border: 2px solid var(--paper); border-radius: 4px; }
+
+  /* Operaciones */
+  #formula { padding-right: 14px; font-size: 1.5rem; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .quick .btn { padding: 8px 0; min-width: 40px; font-size: 1.1rem; }
+  .quick .btn.limpiar { margin-left: auto; font-size: .95rem; padding: 8px 14px; }
   .res-block + .res-block { margin-top: 12px; padding-top: 12px; border-top: 2px solid rgba(20, 35, 43, .25); }
   .res-block .result-value { font-size: clamp(2rem, 10vw, 2.8rem); }
   .res-block .extra { font-size: .9rem; min-height: 1.2em; }
+  .res-block .result-label { display: flex; align-items: center; gap: 8px; }
+  .res-block select { background: var(--ink); color: var(--paper); border: 0; font-weight: 600; font-size: .95rem; padding: 5px 6px; border-radius: 4px; opacity: 1; }
   .actions .frac { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--steel); }
   .actions .frac label { margin: 0; }
 </style>
 </head>
 <body>
 <main>
-  <header>
+  <header id="hdr">
     <h1 id="title">Pulgadas a milímetros</h1>
     <button id="swap" type="button" aria-label="Invertir conversión">⇄ Invertir</button>
+    <select id="opUnit" class="hsel" aria-label="Unidad de las operaciones" hidden></select>
   </header>
 
   <div class="tabs" role="tablist">
@@ -165,6 +173,17 @@
   <!-- ===== Convertir ===== -->
   <section class="view" id="vistaConv" role="tabpanel" aria-labelledby="tabConv">
     <div class="body">
+      <div class="unitbar">
+        <div>
+          <label for="fromSel">De</label>
+          <select id="fromSel"></select>
+        </div>
+        <div>
+          <label for="toSel">A</label>
+          <select id="toSel"></select>
+        </div>
+      </div>
+
       <label for="entrada" id="lbl">Pulgadas</label>
       <div class="field">
         <input id="entrada" type="text" inputmode="text" autocomplete="off" placeholder="0" aria-describedby="hint">
@@ -173,7 +192,7 @@
       <p class="hint" id="hint">Acepta decimales (3.5) y fracciones (3 1/2 o 3-1/2).</p>
     </div>
 
-    <div class="result" aria-live="polite">
+    <div class="result" id="resConv" aria-live="polite">
       <div class="ruler" aria-hidden="true"></div>
       <div class="result-inner">
         <div class="result-label" id="resLbl">Milímetros</div>
@@ -200,33 +219,41 @@
   <!-- ===== Operaciones ===== -->
   <section class="view" id="vistaOps" role="tabpanel" aria-labelledby="tabOps" hidden>
     <div class="body">
-      <div class="rows" id="rows"></div>
-      <div class="row-actions">
-        <button id="addRow" class="btn" type="button">+ Agregar línea</button>
-        <button id="clearRows" class="btn light" type="button">Limpiar</button>
+      <label for="formula">Escribe la fórmula</label>
+      <input id="formula" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="(1/4 + 1/8) - 3/16" aria-describedby="hint2">
+      <div class="quick" id="quick">
+        <button class="btn" type="button" data-ins="(">(</button>
+        <button class="btn" type="button" data-ins=")">)</button>
+        <button class="btn" type="button" data-ins=" + ">+</button>
+        <button class="btn" type="button" data-ins=" − ">−</button>
+        <button class="btn" type="button" data-ins=" × ">×</button>
+        <button class="btn" type="button" data-ins=" ÷ ">÷</button>
+        <button class="btn" type="button" data-ins="/">/</button>
+        <button class="btn light limpiar" id="clearFormula" type="button">Limpiar</button>
       </div>
-      <p class="hint" id="hint2">Se calcula en orden, de arriba hacia abajo. × y ÷ usan un número normal, sin pulgadas.</p>
+      <p class="hint" id="hint2"></p>
     </div>
 
-    <div class="result" aria-live="polite">
+    <div class="result" id="resOps" aria-live="polite">
       <div class="ruler" aria-hidden="true"></div>
       <div class="result-inner">
         <div class="res-block">
-          <div class="result-label">Resultado en pulgadas</div>
-          <div class="result-value"><span id="sFrac">0"</span></div>
-          <div class="extra"><span id="sDec"></span> <span id="sNote"></span></div>
+          <div class="result-label" id="r1Lbl">Resultado en pulgadas</div>
+          <div class="result-value"><span id="sMain1">0</span><small id="sUnit1"></small></div>
+          <div class="extra"><span id="sSub1"></span> <span id="sNote1"></span></div>
         </div>
         <div class="res-block">
-          <div class="result-label">Resultado en milímetros</div>
-          <div class="result-value"><span id="sMm">0</span><small>mm</small></div>
+          <div class="result-label"><label for="outUnit" style="margin:0;color:inherit;font-size:inherit">Resultado en</label><select id="outUnit"></select></div>
+          <div class="result-value"><span id="sMain2">0</span><small id="sUnit2">mm</small></div>
+          <div class="extra"><span id="sSub2"></span> <span id="sNote2"></span></div>
         </div>
       </div>
     </div>
 
     <div class="actions">
-      <button id="copyIn" class="btn" type="button" disabled>Copiar pulgadas</button>
-      <button id="copyMm" class="btn" type="button" disabled>Copiar mm</button>
-      <div class="frac">
+      <button id="copy1" class="btn" type="button" disabled>Copiar pulgadas</button>
+      <button id="copy2" class="btn" type="button" disabled>Copiar mm</button>
+      <div class="frac" id="fracWrap">
         <label for="fracSel">Fracción al</label>
         <select id="fracSel">
           <option value="8">1/8</option>
@@ -251,9 +278,28 @@
 
 <script>
 (function () {
-  var MM = 25.4;
-  var mode = "in2mm"; // o "mm2in"
   var $ = function (id) { return document.getElementById(id); };
+
+  // ---------- Unidades ----------
+  // f = cuántos milímetros vale 1 de esa unidad
+  var U = {
+    "in": { f: 25.4,  abbr: "in", name: "pulgadas",    cap: "Pulgadas",    btn: "pulgadas", minDec: 3 },
+    "ft": { f: 304.8, abbr: "ft", name: "pies",        cap: "Pies",        btn: "pies",     minDec: 4 },
+    "mm": { f: 1,     abbr: "mm", name: "milímetros",  cap: "Milímetros",  btn: "mm",       minDec: 0 },
+    "cm": { f: 10,    abbr: "cm", name: "centímetros", cap: "Centímetros", btn: "cm",       minDec: 0 },
+    "m":  { f: 1000,  abbr: "m",  name: "metros",      cap: "Metros",      btn: "m",        minDec: 3 }
+  };
+  var ORDER = ["in", "ft", "mm", "cm", "m"];
+
+  function fillUnits(sel, value) {
+    ORDER.forEach(function (k) {
+      var o = document.createElement("option");
+      o.value = k;
+      o.textContent = U[k].name + " (" + U[k].abbr + ")";
+      sel.appendChild(o);
+    });
+    sel.value = value;
+  }
 
   // ---------- Utilidades compartidas ----------
 
@@ -292,7 +338,7 @@
   }
 
   function fmt(n, d) {
-    return n.toLocaleString("es-CO", { minimumFractionDigits: 0, maximumFractionDigits: d });
+    return n.toLocaleString("es-CO", { minimumFractionDigits: 0, maximumFractionDigits: d, useGrouping: false });
   }
 
   function copyText(btn, text, label) {
@@ -306,22 +352,139 @@
     }
   }
 
-  // ---------- Pestañas ----------
-  var tabConv = $("tabConv"), tabOps = $("tabOps"),
+  // Prepara un valor (ya expresado en la unidad "unit") para mostrarlo.
+  // Pulgadas: fracción grande + decimal debajo. Las demás: número con decimales.
+  function showValue(v, unit, d, den) {
+    if (unit === "in") {
+      var a = Math.abs(v) * den;
+      var exact = Math.abs(a - Math.round(a)) < 1e-9;
+      var frac = toFraction(v, den);
+      return {
+        main: frac, unit: "", sub: fmt(v, 4) + " in",
+        note: exact ? "" : "(redondeado al 1/" + den + " más cercano)",
+        copy: frac
+      };
+    }
+    var dd = Math.max(d, U[unit].minDec);
+    return { main: fmt(v, dd), unit: U[unit].abbr, sub: "", note: "", copy: v.toFixed(dd) };
+  }
+
+  // ---------- Calculadora de fórmulas ----------
+  // Devuelve un número, o null si la fórmula está vacía. Lanza Error con un mensaje claro.
+  function evalFormula(src) {
+    var s = src.replace(/,/g, ".")
+               .replace(/[−–—]/g, "-")
+               .replace(/[×xX]/g, "*")
+               .replace(/÷/g, "/");
+    if (s.trim() === "") return null;
+    var i = 0;
+    var ERR_PAREN = "Revisa los paréntesis: falta abrir o cerrar uno.";
+    var ERR_NUM = "Falta un número junto a un signo.";
+
+    function ws() { while (i < s.length && /\s/.test(s[i])) i++; }
+    function peek() { ws(); return s[i]; }
+
+    function number() {
+      ws();
+      var m = /^(?:\d+(?:\.\d+)?|\.\d+)/.exec(s.slice(i));
+      i += m[0].length;
+      var v = parseFloat(m[0]);
+      // Número mixto: entero + espacio + fracción pegada (ej. 2 1/2)
+      if (/^\d+$/.test(m[0])) {
+        var mm = /^\s+(\d+)\/(\d+)/.exec(s.slice(i));
+        if (mm) {
+          if (+mm[2] === 0) throw new Error("No se puede dividir entre 0.");
+          i += mm[0].length;
+          v += (+mm[1]) / (+mm[2]);
+        }
+      }
+      return v;
+    }
+
+    function factor() {
+      var c = peek();
+      if (c === undefined) throw new Error("La fórmula termina en un signo; falta un número.");
+      if (c === "-") { i++; return -factor(); }
+      if (c === "+") { i++; return factor(); }
+      if (c === "(") {
+        i++;
+        var v = expr();
+        if (peek() !== ")") throw new Error(ERR_PAREN);
+        i++;
+        return v;
+      }
+      if (/[\d.]/.test(c)) return number();
+      if (c === ")") throw new Error(ERR_PAREN);
+      if (c === "*" || c === "/") throw new Error(ERR_NUM);
+      throw new Error("No entiendo “" + c + "”. Usa números, + − × ÷ y paréntesis.");
+    }
+
+    function term() {
+      var v = factor();
+      for (;;) {
+        var c = peek();
+        if (c === "*") { i++; v *= factor(); }
+        else if (c === "/") {
+          i++;
+          var d = factor();
+          if (d === 0) throw new Error("No se puede dividir entre 0.");
+          v /= d;
+        } else break;
+      }
+      return v;
+    }
+
+    function expr() {
+      var v = term();
+      for (;;) {
+        var c = peek();
+        if (c === "+") { i++; v += term(); }
+        else if (c === "-") { i++; v -= term(); }
+        else break;
+      }
+      return v;
+    }
+
+    var result = expr();
+    ws();
+    if (i < s.length) {
+      var c = s[i];
+      if (c === ")") throw new Error(ERR_PAREN);
+      if (/[\d.(]/.test(c)) throw new Error("Falta un signo (+, −, ×, ÷) entre dos números.");
+      throw new Error("No entiendo “" + c + "”. Usa números, + − × ÷ y paréntesis.");
+    }
+    return result;
+  }
+
+  // ---------- Encabezado y pestañas ----------
+  var hdr = $("hdr"), swap = $("swap"), opUnit = $("opUnit"),
+      tabConv = $("tabConv"), tabOps = $("tabOps"),
       vistaConv = $("vistaConv"), vistaOps = $("vistaOps");
+  var fromSel = $("fromSel"), toSel = $("toSel"), outUnit = $("outUnit");
+  var onConv = true;
+
+  fillUnits(fromSel, "in");
+  fillUnits(toSel, "mm");
+  fillUnits(opUnit, "in");
+  fillUnits(outUnit, "mm");
+
+  function updateHeader() {
+    hdr.className = onConv ? "" : "ops";
+    swap.hidden = !onConv;
+    opUnit.hidden = onConv;
+    $("title").textContent = onConv
+      ? U[fromSel.value].cap + " a " + U[toSel.value].name
+      : "Operaciones con";
+  }
 
   function showTab(which) {
-    var conv = which === "conv";
-    tabConv.setAttribute("aria-selected", conv ? "true" : "false");
-    tabOps.setAttribute("aria-selected", conv ? "false" : "true");
-    vistaConv.hidden = !conv;
-    vistaOps.hidden = conv;
-    $("swap").style.display = conv ? "" : "none";
-    $("title").textContent = conv
-      ? (mode === "in2mm" ? "Pulgadas a milímetros" : "Milímetros a pulgadas")
-      : "Operaciones con pulgadas";
-    if (conv) entrada.focus();
-    else if (rows.length) rows[0].inp.focus();
+    onConv = which === "conv";
+    tabConv.setAttribute("aria-selected", onConv ? "true" : "false");
+    tabOps.setAttribute("aria-selected", onConv ? "false" : "true");
+    vistaConv.hidden = !onConv;
+    vistaOps.hidden = onConv;
+    updateHeader();
+    (onConv ? entrada : formula).focus();
   }
   tabConv.addEventListener("click", function () { showTab("conv"); });
   tabOps.addEventListener("click", function () { showTab("ops"); });
@@ -332,198 +495,139 @@
   var lastText = "";
 
   function renderConv() {
+    var from = fromSel.value, to = toSel.value;
+    $("lbl").textContent = U[from].cap;
+    $("unitIn").textContent = U[from].abbr;
+    $("resLbl").textContent = U[to].cap;
+    $("unitOut").textContent = U[to].abbr;
+
     var p = parse(entrada.value);
-    var d = +dec.value;
     entrada.classList.remove("bad");
     hint.classList.remove("bad");
+    $("resConv").classList.remove("err");
     if (p === null) {
       entrada.classList.add("bad");
       hint.classList.add("bad");
       hint.textContent = "Escribe un número, por ejemplo 3.5 o 3 1/2.";
-      valor.textContent = "—"; extra.textContent = ""; copyBtn.disabled = true; lastText = "";
+      $("resConv").classList.add("err");
+      valor.textContent = "0"; extra.textContent = ""; copyBtn.disabled = true; lastText = "";
       return;
     }
     hint.textContent = "Acepta decimales (3.5) y fracciones (3 1/2 o 3-1/2).";
     if (p.empty) { valor.textContent = "0"; extra.textContent = ""; copyBtn.disabled = true; lastText = ""; return; }
 
-    if (mode === "in2mm") {
-      var mm = p.v * MM;
-      valor.textContent = fmt(mm, d);
-      lastText = mm.toFixed(d);
-      extra.textContent = "";
-    } else {
-      var inch = p.v / MM;
-      valor.textContent = fmt(inch, Math.max(d, 3));
-      lastText = inch.toFixed(Math.max(d, 3));
-      extra.textContent = "≈ " + toFraction(inch, 16) + " (al 1/16 más cercano)";
-    }
+    var v = p.v * U[from].f / U[to].f;
+    var dd = Math.max(+dec.value, U[to].minDec);
+    valor.textContent = fmt(v, dd);
+    lastText = v.toFixed(dd);
+    extra.textContent = to === "in" ? "≈ " + toFraction(v, 16) + " (al 1/16 más cercano)" : "";
     copyBtn.disabled = false;
   }
 
-  function applyMode() {
-    var a = mode === "in2mm";
-    $("title").textContent = a ? "Pulgadas a milímetros" : "Milímetros a pulgadas";
-    $("lbl").textContent = a ? "Pulgadas" : "Milímetros";
-    $("unitIn").textContent = a ? "in" : "mm";
-    $("resLbl").textContent = a ? "Milímetros" : "Pulgadas";
-    $("unitOut").textContent = a ? "mm" : "in";
+  function applyUnits() {
+    updateHeader();
     renderConv();
   }
 
-  $("swap").addEventListener("click", function () {
+  swap.addEventListener("click", function () {
     var keep = lastText;
-    mode = mode === "in2mm" ? "mm2in" : "in2mm";
+    var a = fromSel.value;
+    fromSel.value = toSel.value;
+    toSel.value = a;
     entrada.value = keep ? String(parseFloat(keep)) : "";
-    applyMode();
+    applyUnits();
     entrada.focus();
   });
-
+  fromSel.addEventListener("change", applyUnits);
+  toSel.addEventListener("change", applyUnits);
   entrada.addEventListener("input", renderConv);
   copyBtn.addEventListener("click", function () { copyText(copyBtn, lastText, "Copiar resultado"); });
 
   // ---------- Operaciones ----------
-  var rowsEl = $("rows"), hint2 = $("hint2"), fracSel = $("fracSel");
-  var copyIn = $("copyIn"), copyMm = $("copyMm");
-  var rows = [];
-  var lastIn = "", lastMm = "";
-  var HINT2 = "Se calcula en orden, de arriba hacia abajo. × y ÷ usan un número normal, sin pulgadas.";
+  var formula = $("formula"), hint2 = $("hint2"), fracSel = $("fracSel");
+  var copy1 = $("copy1"), copy2 = $("copy2");
+  var last1 = "", last2 = "";
+  var HINT2 = "Usa + − × ÷ y paréntesis. Fracciones como 1/4; números mixtos con espacio, como 2 1/2.";
 
-  function addRow(focus) {
-    var idx = rows.length;
-    var row = document.createElement("div");
-    row.className = "row";
-
-    var opcell, opSel = null;
-    if (idx === 0) {
-      opcell = document.createElement("div");
-      opcell.className = "inicio";
-      opcell.textContent = "Inicio";
-    } else {
-      opSel = document.createElement("select");
-      opSel.setAttribute("aria-label", "Operación");
-      [["+", "+"], ["-", "−"], ["*", "×"], ["/", "÷"]].forEach(function (o) {
-        var op = document.createElement("option");
-        op.value = o[0]; op.textContent = o[1];
-        opSel.appendChild(op);
-      });
-      opSel.addEventListener("change", renderOps);
-      opcell = opSel;
-    }
-
-    var inp = document.createElement("input");
-    inp.type = "text";
-    inp.setAttribute("inputmode", "text");
-    inp.setAttribute("autocomplete", "off");
-    inp.placeholder = idx === 0 ? "ej. 12 1/2" : "ej. 3 3/4";
-    inp.setAttribute("aria-label", idx === 0 ? "Medida inicial" : "Medida " + (idx + 1));
-    inp.addEventListener("input", renderOps);
-
-    var obj = { el: row, op: opSel, inp: inp };
-
-    inp.addEventListener("keydown", function (e) {
-      if (e.key !== "Enter") return;
-      e.preventDefault();
-      var i = rows.indexOf(obj);
-      if (i === rows.length - 1) addRow(true);
-      else rows[i + 1].inp.focus();
-    });
-
-    var del = document.createElement("button");
-    del.type = "button";
-    del.className = "del";
-    del.setAttribute("aria-label", "Quitar línea");
-    del.textContent = "✕";
-    if (idx === 0) del.style.visibility = "hidden";
-    del.addEventListener("click", function () {
-      var i = rows.indexOf(obj);
-      if (i < 1) return;
-      rows.splice(i, 1);
-      row.remove();
-      renderOps();
-    });
-
-    row.appendChild(opcell);
-    row.appendChild(inp);
-    row.appendChild(del);
-    rowsEl.appendChild(row);
-    rows.push(obj);
-    if (focus) inp.focus();
-  }
-
-  function setOpsOutput(frac, dec4, note, mm) {
-    $("sFrac").textContent = frac;
-    $("sDec").textContent = dec4;
-    $("sNote").textContent = note;
-    $("sMm").textContent = mm;
+  function setOut(n, r) {
+    $("sMain" + n).textContent = r.main;
+    $("sUnit" + n).textContent = r.unit;
+    $("sSub" + n).textContent = r.sub;
+    $("sNote" + n).textContent = r.note;
   }
 
   function renderOps() {
     var d = +dec2.value, den = +fracSel.value;
+    var u1 = opUnit.value, u2 = outUnit.value;
+
+    // Textos que dependen de las unidades elegidas
+    $("r1Lbl").textContent = "Resultado en " + U[u1].name;
+    copy1.textContent = "Copiar " + U[u1].btn;
+    copy2.textContent = "Copiar " + U[u2].btn;
+    $("fracWrap").style.display = (u1 === "in" || u2 === "in") ? "" : "none";
+
     hint2.classList.remove("bad");
+    formula.classList.remove("bad");
+    $("resOps").classList.remove("err");
     hint2.textContent = HINT2;
 
-    var acc = 0, any = false, bad = false;
-    rows.forEach(function (r, i) {
-      r.inp.classList.remove("bad");
-      var p = parse(r.inp.value);
-      if (p && p.empty) return;
-      if (p === null) {
-        r.inp.classList.add("bad");
-        if (!bad) { hint2.textContent = "Revisa la línea " + (i + 1) + ": escribe un número como 3.5 o 3 1/2."; hint2.classList.add("bad"); }
-        bad = true;
-        return;
-      }
-      any = true;
-      if (i === 0) { acc = p.v; return; }
-      var op = r.op.value;
-      if (op === "+") acc += p.v;
-      else if (op === "-") acc -= p.v;
-      else if (op === "*") acc *= p.v;
-      else if (op === "/") {
-        if (p.v === 0) {
-          r.inp.classList.add("bad");
-          if (!bad) { hint2.textContent = "No se puede dividir entre 0."; hint2.classList.add("bad"); }
-          bad = true;
-        } else acc /= p.v;
-      }
-    });
-
-    if (bad) {
-      setOpsOutput("—", "", "", "—");
-      copyIn.disabled = true; copyMm.disabled = true; lastIn = ""; lastMm = "";
-      return;
-    }
-    if (!any) {
-      setOpsOutput('0"', "", "", "0");
-      copyIn.disabled = true; copyMm.disabled = true; lastIn = ""; lastMm = "";
+    var v;
+    try {
+      v = evalFormula(formula.value);
+    } catch (e) {
+      formula.classList.add("bad");
+      hint2.classList.add("bad");
+      hint2.textContent = e.message;
+      $("resOps").classList.add("err");
+      setOut(1, { main: "0", unit: "", sub: "", note: "" });
+      setOut(2, { main: "0", unit: U[u2].abbr, sub: "", note: "" });
+      copy1.disabled = true; copy2.disabled = true; last1 = ""; last2 = "";
       return;
     }
 
-    var frac = toFraction(acc, den);
-    var exact = Math.abs(Math.abs(acc) * den - Math.round(Math.abs(acc) * den)) < 1e-9;
-    var mm = acc * MM;
-    setOpsOutput(
-      frac,
-      fmt(acc, 4) + " in",
-      exact ? "" : "(redondeado al 1/" + den + " más cercano)",
-      fmt(mm, d)
-    );
-    lastIn = frac;
-    lastMm = mm.toFixed(d);
-    copyIn.disabled = false;
-    copyMm.disabled = false;
+    if (v === null) {
+      setOut(1, { main: "0", unit: "", sub: "", note: "" });
+      setOut(2, { main: "0", unit: U[u2].abbr, sub: "", note: "" });
+      copy1.disabled = true; copy2.disabled = true; last1 = ""; last2 = "";
+      return;
+    }
+
+    var r1 = showValue(v, u1, d, den);
+    var r2 = showValue(v * U[u1].f / U[u2].f, u2, d, den);
+    setOut(1, r1);
+    setOut(2, r2);
+    last1 = r1.copy;
+    last2 = r2.copy;
+    copy1.disabled = false;
+    copy2.disabled = false;
   }
 
-  $("addRow").addEventListener("click", function () { addRow(true); });
-  $("clearRows").addEventListener("click", function () {
-    while (rows.length) { rows.pop().el.remove(); }
-    addRow(false); addRow(false);
+  // Botones rápidos: insertan el signo donde esté el cursor
+  $("quick").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-ins]");
+    if (!b) return;
+    var txt = b.getAttribute("data-ins");
+    var a = formula.selectionStart, z = formula.selectionEnd;
+    if (a == null) { a = z = formula.value.length; }
+    formula.value = formula.value.slice(0, a) + txt + formula.value.slice(z);
+    var pos = a + txt.length;
+    formula.focus();
+    try { formula.setSelectionRange(pos, pos); } catch (err) {}
     renderOps();
-    rows[0].inp.focus();
   });
-  copyIn.addEventListener("click", function () { copyText(copyIn, lastIn, "Copiar pulgadas"); });
-  copyMm.addEventListener("click", function () { copyText(copyMm, lastMm, "Copiar mm"); });
+
+  $("clearFormula").addEventListener("click", function () {
+    formula.value = "";
+    renderOps();
+    formula.focus();
+  });
+
+  formula.addEventListener("input", renderOps);
+  opUnit.addEventListener("change", renderOps);
+  outUnit.addEventListener("change", renderOps);
   fracSel.addEventListener("change", renderOps);
+  copy1.addEventListener("click", function () { copyText(copy1, last1, "Copiar " + U[opUnit.value].btn); });
+  copy2.addEventListener("click", function () { copyText(copy2, last2, "Copiar " + U[outUnit.value].btn); });
 
   // Los dos selectores de decimales se mantienen iguales
   function syncDec(v) { dec.value = v; dec2.value = v; renderConv(); renderOps(); }
@@ -531,9 +635,7 @@
   dec2.addEventListener("change", function () { syncDec(dec2.value); });
 
   // ---------- Inicio ----------
-  addRow(false);
-  addRow(false);
-  applyMode();
+  applyUnits();
   renderOps();
   entrada.focus();
 
