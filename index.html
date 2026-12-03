@@ -99,6 +99,12 @@
   .hint { font-size: .85rem; color: var(--steel); margin: 8px 0 0; min-height: 1.2em; }
   .hint.bad { color: var(--err); }
   #hint2 { line-height: 1.3; min-height: 2.6em; }
+
+  /* Pies + pulgadas: dos casillas lado a lado */
+  .inputs { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .inputs.two { grid-template-columns: 1fr 1fr; }
+  .inputs.two input[type="text"] { font-size: 1.5rem; padding-right: 34px; }
+  .inputs.two .unit { font-size: .95rem; right: 10px; }
   .result.err .result-value { color: #8E1A12; }
 
   .result { margin-top: 18px; background: var(--tape); }
@@ -184,10 +190,21 @@
         </div>
       </div>
 
-      <label for="entrada" id="lbl">Pulgadas</label>
-      <div class="field">
-        <input id="entrada" type="text" inputmode="text" autocomplete="off" placeholder="0" aria-describedby="hint">
-        <span class="unit" id="unitIn">in</span>
+      <div class="inputs" id="inputs">
+        <div>
+          <label for="entrada" id="lbl">Pulgadas</label>
+          <div class="field">
+            <input id="entrada" type="text" inputmode="text" autocomplete="off" placeholder="0" aria-describedby="hint">
+            <span class="unit" id="unitIn">in</span>
+          </div>
+        </div>
+        <div id="col2" hidden>
+          <label for="entrada2">Pulgadas</label>
+          <div class="field">
+            <input id="entrada2" type="text" inputmode="text" autocomplete="off" placeholder="0" aria-describedby="hint">
+            <span class="unit">in</span>
+          </div>
+        </div>
       </div>
       <p class="hint" id="hint">Acepta decimales (3.5) y fracciones (3 1/2 o 3-1/2).</p>
     </div>
@@ -229,6 +246,8 @@
         <button class="btn" type="button" data-ins=" × ">×</button>
         <button class="btn" type="button" data-ins=" ÷ ">÷</button>
         <button class="btn" type="button" data-ins="/">/</button>
+        <button class="btn" type="button" data-ins="'" aria-label="Pies">'</button>
+        <button class="btn" type="button" data-ins="&quot;" aria-label="Pulgadas">&quot;</button>
         <button class="btn light limpiar" id="clearFormula" type="button">Limpiar</button>
       </div>
       <p class="hint" id="hint2"></p>
@@ -337,6 +356,27 @@
     return sign + (whole > 0 ? whole + " " : "") + num + "/" + d + '"';
   }
 
+  // Pulgadas (decimal) a pies y pulgadas, al 1/den más cercano: 183.75 -> 15' 3 3/4"
+  function ftIn(inches, den) {
+    var sign = inches < 0 ? "−" : "";
+    var total = Math.round(Math.abs(inches) * den);
+    if (total === 0) return '0"';
+    var wholeIn = Math.floor(total / den);
+    var num = total - wholeIn * den;
+    var feet = Math.floor(wholeIn / 12);
+    var rem = wholeIn - feet * 12;
+    var inchPart = "";
+    if (rem > 0 || num > 0) {
+      var t = rem > 0 ? String(rem) : "";
+      if (num > 0) {
+        var g = gcd(num, den);
+        t += (t ? " " : "") + (num / g) + "/" + (den / g);
+      }
+      inchPart = t + '"';
+    }
+    return sign + (feet > 0 ? feet + "'" + (inchPart ? " " + inchPart : "") : inchPart);
+  }
+
   function fmt(n, d) {
     return n.toLocaleString("es-CO", { minimumFractionDigits: 0, maximumFractionDigits: d, useGrouping: false });
   }
@@ -360,19 +400,27 @@
       var exact = Math.abs(a - Math.round(a)) < 1e-9;
       var frac = toFraction(v, den);
       return {
-        main: frac, unit: "", sub: fmt(v, 4) + " in",
+        main: frac, unit: "", sub: fmt(v, 4) + " in" + (Math.abs(v) >= 12 ? " · " + ftIn(v, den) : ""),
         note: exact ? "" : "(redondeado al 1/" + den + " más cercano)",
         copy: frac
       };
     }
     var dd = Math.max(d, U[unit].minDec);
-    return { main: fmt(v, dd), unit: U[unit].abbr, sub: "", note: "", copy: v.toFixed(dd) };
+    var sub = "", note = "";
+    if (unit === "ft" && v !== 0) {
+      var ai = Math.abs(v) * 12 * den;
+      sub = ftIn(v * 12, den);
+      note = Math.abs(ai - Math.round(ai)) < 1e-9 ? "" : "(redondeado al 1/" + den + " más cercano)";
+    }
+    return { main: fmt(v, dd), unit: U[unit].abbr, sub: sub, note: note, copy: v.toFixed(dd) };
   }
 
   // ---------- Calculadora de fórmulas ----------
   // Devuelve un número, o null si la fórmula está vacía. Lanza Error con un mensaje claro.
-  function evalFormula(src) {
+  function evalFormula(src, unitMm) {
     var s = src.replace(/,/g, ".")
+               .replace(/[’‘′´`]/g, "'")
+               .replace(/[“”″]/g, '"')
                .replace(/[−–—]/g, "-")
                .replace(/[×xX]/g, "*")
                .replace(/÷/g, "/");
@@ -380,11 +428,48 @@
     var i = 0;
     var ERR_PAREN = "Revisa los paréntesis: falta abrir o cerrar uno.";
     var ERR_NUM = "Falta un número junto a un signo.";
+    var FT = 304.8 / unitMm, IN = 25.4 / unitMm; // cuánto vale 1 pie / 1 pulgada en la unidad elegida
 
     function ws() { while (i < s.length && /\s/.test(s[i])) i++; }
     function peek() { ws(); return s[i]; }
 
+    // Medida en pulgadas con marca: 3"  3/4"  3 1/2"  1.5"  (devuelve null si no hay)
+    function inchLiteral() {
+      var m = /^(?:(\d+)\s+(\d+)\/(\d+)|(\d+)\/(\d+)|(\d+(?:\.\d+)?|\.\d+))\s*"/.exec(s.slice(i));
+      if (!m) return null;
+      var v;
+      if (m[1] !== undefined) {
+        if (+m[3] === 0) throw new Error("No se puede dividir entre 0.");
+        v = +m[1] + (+m[2]) / (+m[3]);
+      } else if (m[4] !== undefined) {
+        if (+m[5] === 0) throw new Error("No se puede dividir entre 0.");
+        v = (+m[4]) / (+m[5]);
+      } else v = parseFloat(m[6]);
+      i += m[0].length;
+      return v;
+    }
+
+    // Un número, con o sin marca de pies (') o pulgadas (")
     function number() {
+      ws();
+      var inch = inchLiteral();
+      if (inch !== null) return inch * IN;
+      var v = numCore();
+      var mk = /^\s*'/.exec(s.slice(i));
+      if (mk) {
+        i += mk[0].length;
+        var total = v * FT;
+        var j = i;
+        ws();
+        var more = inchLiteral();
+        if (more !== null) return total + more * IN;
+        i = j;
+        return total;
+      }
+      return v;
+    }
+
+    function numCore() {
       ws();
       var m = /^(?:\d+(?:\.\d+)?|\.\d+)/.exec(s.slice(i));
       i += m[0].length;
@@ -490,7 +575,7 @@
   tabOps.addEventListener("click", function () { showTab("ops"); });
 
   // ---------- Convertir ----------
-  var entrada = $("entrada"), valor = $("valor"), extra = $("extra"), hint = $("hint"),
+  var entrada = $("entrada"), entrada2 = $("entrada2"), valor = $("valor"), extra = $("extra"), hint = $("hint"),
       copyBtn = $("copy"), dec = $("dec"), dec2 = $("dec2");
   var lastText = "";
 
@@ -501,26 +586,36 @@
     $("resLbl").textContent = U[to].cap;
     $("unitOut").textContent = U[to].abbr;
 
+    var ftMode = from === "ft";
+    $("inputs").classList.toggle("two", ftMode);
+    $("col2").hidden = !ftMode;
     var p = parse(entrada.value);
+    var p2 = ftMode ? parse(entrada2.value) : { empty: true };
     entrada.classList.remove("bad");
+    entrada2.classList.remove("bad");
     hint.classList.remove("bad");
     $("resConv").classList.remove("err");
-    if (p === null) {
-      entrada.classList.add("bad");
+    if (p === null || p2 === null) {
+      if (p === null) entrada.classList.add("bad");
+      if (p2 === null) entrada2.classList.add("bad");
       hint.classList.add("bad");
       hint.textContent = "Escribe un número, por ejemplo 3.5 o 3 1/2.";
       $("resConv").classList.add("err");
       valor.textContent = "0"; extra.textContent = ""; copyBtn.disabled = true; lastText = "";
       return;
     }
-    hint.textContent = "Acepta decimales (3.5) y fracciones (3 1/2 o 3-1/2).";
-    if (p.empty) { valor.textContent = "0"; extra.textContent = ""; copyBtn.disabled = true; lastText = ""; return; }
+    hint.textContent = ftMode
+      ? "Puedes dejar una casilla vacía. Las pulgadas aceptan fracciones (3 1/2)."
+      : "Acepta decimales (3.5) y fracciones (3 1/2 o 3-1/2).";
+    if (p.empty && p2.empty) { valor.textContent = "0"; extra.textContent = ""; copyBtn.disabled = true; lastText = ""; return; }
 
-    var v = p.v * U[from].f / U[to].f;
+    var mm = (p.empty ? 0 : p.v) * U[from].f + (p2.empty ? 0 : p2.v) * U["in"].f;
+    var v = mm / U[to].f;
     var dd = Math.max(+dec.value, U[to].minDec);
     valor.textContent = fmt(v, dd);
     lastText = v.toFixed(dd);
-    extra.textContent = to === "in" ? "≈ " + toFraction(v, 16) + " (al 1/16 más cercano)" : "";
+    extra.textContent = to === "in" ? "≈ " + toFraction(v, 16) + " (al 1/16 más cercano)"
+      : to === "ft" ? "≈ " + ftIn(v * 12, 16) + " (al 1/16 más cercano)" : "";
     copyBtn.disabled = false;
   }
 
@@ -535,19 +630,21 @@
     fromSel.value = toSel.value;
     toSel.value = a;
     entrada.value = keep ? String(parseFloat(keep)) : "";
+    entrada2.value = "";
     applyUnits();
     entrada.focus();
   });
   fromSel.addEventListener("change", applyUnits);
   toSel.addEventListener("change", applyUnits);
   entrada.addEventListener("input", renderConv);
+  entrada2.addEventListener("input", renderConv);
   copyBtn.addEventListener("click", function () { copyText(copyBtn, lastText, "Copiar resultado"); });
 
   // ---------- Operaciones ----------
   var formula = $("formula"), hint2 = $("hint2"), fracSel = $("fracSel");
   var copy1 = $("copy1"), copy2 = $("copy2");
   var last1 = "", last2 = "";
-  var HINT2 = "Usa + − × ÷ y paréntesis. Fracciones como 1/4; números mixtos con espacio, como 2 1/2.";
+  var HINT2 = `+ − × ÷ ( ) · Fracción 1/4 · Mixto 2 1/2 · Pies y pulgadas: 8' 3/4"`;
 
   function setOut(n, r) {
     $("sMain" + n).textContent = r.main;
@@ -573,7 +670,7 @@
 
     var v;
     try {
-      v = evalFormula(formula.value);
+      v = evalFormula(formula.value, U[u1].f);
     } catch (e) {
       formula.classList.add("bad");
       hint2.classList.add("bad");
